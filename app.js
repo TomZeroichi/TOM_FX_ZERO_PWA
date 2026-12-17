@@ -1334,6 +1334,29 @@ function connection(){
 function historyCommission(item){return -Math.abs(Number(item.commission)||0);}
 function historyFee(item){return -Math.abs(Number(item.fee)||0);}
 function historyNet(item){return (Number(item.profit)||0)+(Number(item.swap)||0)+historyCommission(item)+historyFee(item);}
+function normalizeHistorySide(value){
+ const side=String(value??'').trim().toUpperCase();
+ return side==='BUY'||side==='SELL'?side:null;
+}
+function historyEntrySide(item){
+ const explicit=[
+  item?.entrySide,
+  item?.entry_side,
+  item?.positionSide,
+  item?.position_side,
+  item?.openSide,
+  item?.open_side
+ ].map(normalizeHistorySide).find(Boolean);
+ if(explicit)return explicit;
+ const closeSide=normalizeHistorySide(item?.side);
+ if(!closeSide)return '';
+ // MT5履歴のsideは決済約定の向きなので、画面表示だけ実際のエントリー方向へ戻す。
+ // MT4側でエントリー方向をsideとして送る既存データは、そのまま表示する。
+ const platform=String(item?.platform??item?.sourcePlatform??item?.accountType??data?.platform??'').toUpperCase();
+ const source=String(item?.source??data?.source??'').toLowerCase();
+ if(platform.includes('MT4')||source.includes('mt4'))return closeSide;
+ return closeSide==='BUY'?'SELL':'BUY';
+}
 function historyGrossPipsValue(item){
  const reported=Number(item?.pips);
  if(Number.isFinite(reported))return reported;
@@ -1382,7 +1405,8 @@ function renderHistory(){
   const top=document.createElement('div');top.className='history-top';
   const title=document.createElement('div');title.className='history-title';
   const symbol=document.createElement('span');symbol.textContent=item.symbol;
-  const side=document.createElement('span');side.className='side '+(item.side==='SELL'?'sell':'');side.textContent=item.side;
+  const displaySide=historyEntrySide(item);
+  const side=document.createElement('span');side.className='side '+(displaySide==='SELL'?'sell':'');side.textContent=displaySide||'--';
   title.append(symbol,side);
   const meta=document.createElement('div');meta.className='history-meta';
   const timestamp=new Date(Number(item.time)*1000);
@@ -1505,7 +1529,7 @@ function openCalendarDay(key,rows){
  for(const item of sorted){
   const row=document.createElement('div');row.className='calendar-day-row';
   const timestamp=new Date(Number(item.time)*1000),time=document.createElement('span');time.className='calendar-day-time';time.textContent=Number.isNaN(timestamp.getTime())?'日時不明':timestamp.toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
-  const name=document.createElement('strong');name.textContent=item.symbol+' '+item.side+' '+Number(item.volume||0).toFixed(2)+' lot';
+  const name=document.createElement('strong');name.textContent=item.symbol+' '+historyEntrySide(item)+' '+Number(item.volume||0).toFixed(2)+' lot';
   const profile=document.createElement('small');profile.textContent=item.calendarProfileLabel||profileTitle(activeProfile());
   const result=document.createElement('span');result.className='calendar-day-result';amount(result,historyNet(item));
   const pip=document.createElement('small');pip.className='history-pips';pip.textContent=historyPipsText(item);const value=historyPipsValue(item);if(value!==null)pip.classList.add(value<0?'negative':'positive');
